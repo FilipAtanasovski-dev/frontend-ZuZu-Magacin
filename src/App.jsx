@@ -8,6 +8,9 @@ const ROLES = { employee: "Radnik", admin: "Administrator", superadmin: "Glavni 
 const amount = (n) => n.toLocaleString("sr-Latn-RS", { maximumFractionDigits: 3 });
 const toNumber = (v) => Number(v.replace(",", "."));
 
+// Set in .env.production; empty in development, where Vite proxies /api to localhost.
+const API_URL = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+
 async function request(path, { method = "GET", body, token } = {}) {
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
   if (body && !(body instanceof FormData)) {
@@ -15,7 +18,7 @@ async function request(path, { method = "GET", body, token } = {}) {
     body = JSON.stringify(body);
   }
   let res;
-  try { res = await fetch("/api" + path, { method, headers, body }); }
+  try { res = await fetch(API_URL + "/api" + path, { method, headers, body }); }
   catch { throw new Error("Nema veze sa serverom."); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
