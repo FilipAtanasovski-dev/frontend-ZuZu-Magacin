@@ -55,3 +55,6 @@ main { padding-bottom:220px; }
 }
 .details { white-space:pre-line; overflow-wrap:anywhere; }
 .bottom-action { margin-top:48px; padding-top:16px; border-top:1px solid var(--line); text-align:right; }
+.tabs { display:flex; gap:6px; overflow-x:auto; padding:2px 2px 8px; }
+.tabs button { flex:none; white-space:nowrap; }
+.tabs .on { background:var(--crust); border-color:var(--crust); color:#fff; }

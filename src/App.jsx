@@ -127,6 +127,8 @@ function LocationView({ api, run, location, locations, isAdmin }) {
   const [qty, setQty] = useState("");
   const [to, setTo] = useState("");
   const [report, setReport] = useState(null);
+  const [tab, setTab] = useState(""); // catalog group, "" = all
+  const [reason, setReason] = useState("");
   const refresh = useCallback(() => api(`/locations/${location.id}/items`).then(setItems), [api, location.id]);
   useEffect(() => {
     run(refresh);
@@ -137,10 +139,17 @@ function LocationView({ api, run, location, locations, isAdmin }) {
   const q = search.toLowerCase();
   const shown = items.filter((i) => `${i.code} ${i.name} ${i.group}`.toLowerCase().includes(q));
   const ledger = shown.filter((i) => i.qty !== null);
+  const groupOf = (i) => i.group || "Ostalo";
+  const groups = [...new Set(items.map(groupOf))];
+  const activeTab = groups.includes(tab) ? tab : "";
+  // A search looks through every group.
+  const catalog = q || !activeTab ? shown : shown.filter((i) => groupOf(i) === activeTab);
   const item = items.find((i) => i.id === sheet?.id);
   const moving = sheet?.mode === "move";
+  const writingOff = sheet?.mode === "writeoff";
+  const title = moving ? "Premesti" : writingOff ? "Otpiši artikal" : "Dodaj";
   const n = toNumber(qty);
-  const open = (id, mode) => { setSheet({ id, mode }); setQty(""); setTo(""); };
+  const open = (id, mode) => { setSheet({ id, mode }); setQty(""); setTo(""); setReason(""); };
   const act = (path, options, done) => run(async () => { await api(path, options); setSheet(null); await refresh(); }, done);
 
   const form = (file) => { const body = new FormData(); body.append("file", file); return body; };
@@ -181,12 +190,18 @@ function LocationView({ api, run, location, locations, isAdmin }) {
       <input type="search" placeholder="Pretraga po nazivu, grupi ili šifri" value={search} onChange={(e) => setSearch(e.target.value)} />
 
       <h3>Dodaj artikal</h3>
+      {!q && groups.length > 1 && <div className="tabs">
+        {["", ...groups].map((g) => (
+          <button key={g} className={g === activeTab ? "on" : ""} aria-pressed={g === activeTab} onClick={() => setTab(g)}>
+            {g ? g.split(">").pop().trim() : "Sve"}
+          </button>))}
+      </div>}
       <div className="picker">
-        {shown.map((i) => (
+        {catalog.map((i) => (
           <button key={i.id} className="chip" onClick={() => open(i.id, "add")}>
             <b>{i.name}</b><small>{i.unit}</small>
           </button>))}
-        {!shown.length && <p>{items.length ? "Nema rezultata pretrage." : "Nema artikala. Administrator treba da uveze artikle."}</p>}
+        {!catalog.length && <p>{items.length ? "Nema rezultata pretrage." : "Nema artikala. Administrator treba da uveze artikle."}</p>}
       </div>
 
       <h3>Stanje</h3>
@@ -200,7 +215,8 @@ function LocationView({ api, run, location, locations, isAdmin }) {
             <td data-label="J.M.">{i.unit}</td>
             <td className="actions">
               <button disabled={!i.qty || locations.length < 2} onClick={() => open(i.id, "move")}>Premesti</button>
-              {isAdmin && <button className="danger" onClick={() => confirm(`Obrisati ${i.name} sa stanja?`) && act(`/items/${i.id}/ledger`, { method: "DELETE" }, "Obrisano.")}>Obriši</button>}
+              {i.qty > 0 && <button className="danger" onClick={() => open(i.id, "writeoff")}>Otpiši artikal</button>}
+              {isAdmin && !i.qty && <button className="danger" onClick={() => confirm(`Ukloniti ${i.name} sa stanja?`) && act(`/items/${i.id}/ledger`, { method: "DELETE" }, "Uklonjeno sa stanja.")}>Ukloni sa stanja</button>}
             </td>
           </tr>))}</tbody>
       </table>
@@ -217,20 +233,21 @@ function LocationView({ api, run, location, locations, isAdmin }) {
 
       {item && (
         <div className="panel">
-          <strong>{moving ? "Premesti" : "Dodaj"}: {item.name}</strong>
+          <strong>{title}: {item.name}</strong>
           <span> (na stanju: {amount(item.qty ?? 0)} {item.unit})</span>
           <form className="row" onSubmit={(e) => {
             e.preventDefault();
-            act(`/items/${item.id}/${moving ? "move" : "add"}`, { method: "POST", body: { qty: n, ...(moving && { to_location_id: +to }) } }, moving ? "Premešteno." : "Dodato.");
+            act(`/items/${item.id}/${sheet.mode}`, { method: "POST", body: { qty: n, ...(moving && { to_location_id: +to }), ...(writingOff && { reason }) } }, moving ? "Premešteno." : writingOff ? "Otpisano." : "Dodato.");
           }}>
             <input inputMode={item.unit === "KG" ? "decimal" : "numeric"} placeholder={`Količina (${item.unit})`} value={qty} onChange={(e) => setQty(e.target.value)} />
             {moving && <select value={to} onChange={(e) => setTo(e.target.value)}>
               <option value="">Izaberite lokaciju</option>
               {locations.filter((l) => l.id !== location.id).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>}
-            <button className="primary" disabled={!(n > 0) || (moving && (!to || n > item.qty))}>{moving ? "Premesti" : "Dodaj"}</button>
+            {writingOff && <input maxLength={300} placeholder={isAdmin ? "Razlog (nije obavezno)" : "Razlog (obavezno)"} value={reason} onChange={(e) => setReason(e.target.value)} />}
+            <button className="primary" disabled={!(n > 0) || (moving && (!to || n > item.qty)) || (writingOff && (n > item.qty || (!isAdmin && !reason.trim())))}>{writingOff ? "Otpiši" : title}</button>
             <button type="button" onClick={() => setSheet(null)}>Otkaži</button>
-            {isAdmin && !moving && !item.qty && <button type="button" className="danger" onClick={() => confirm(`Ukloniti ${item.name} iz kataloga?`) && act(`/items/${item.id}`, { method: "DELETE" }, "Uklonjeno iz kataloga.")}>Ukloni iz kataloga</button>}
+            {isAdmin && sheet.mode === "add" && !item.qty && <button type="button" className="danger" onClick={() => confirm(`Ukloniti ${item.name} iz kataloga?`) && act(`/items/${item.id}`, { method: "DELETE" }, "Uklonjeno iz kataloga.")}>Ukloni iz kataloga</button>}
           </form>
         </div>)}
     </section>
